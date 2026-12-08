@@ -31,7 +31,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var drawingView: DrawingImageView
     private lateinit var tvHint: TextView
-    private lateinit var tvSavePathBar: TextView
+    private lateinit var layoutSaveButtons: LinearLayout
     private lateinit var btnOpen: Button
     private lateinit var btnLine: Button
     private lateinit var btnUndo: Button
@@ -65,8 +65,8 @@ class MainActivity : AppCompatActivity() {
                     uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
-                setSaveFolder(uri)
-                showToast(R.string.save_path_set)
+                val added = addSavePath(uri)
+                showToast(if (added) R.string.save_path_added else R.string.save_path_exists)
             } catch (e: SecurityException) {
                 e.printStackTrace()
                 showToast(R.string.save_path_invalid)
@@ -98,13 +98,13 @@ class MainActivity : AppCompatActivity() {
 
         initViews()
         setupListeners()
-        updateSavePathBar()
+        rebuildSaveButtons()
     }
 
     override fun onResume() {
         super.onResume()
-        // 授权可能在应用外被撤销，回到前台时同步一次底部保存路径
-        updateSavePathBar()
+        // 授权可能在应用外被撤销，回到前台时同步一次底部保存按钮
+        rebuildSaveButtons()
         if (skipNextAutoLoad) {
             skipNextAutoLoad = false
             return
@@ -118,7 +118,7 @@ class MainActivity : AppCompatActivity() {
     private fun initViews() {
         drawingView = findViewById(R.id.drawingView)
         tvHint = findViewById(R.id.tvHint)
-        tvSavePathBar = findViewById(R.id.tvSavePathBar)
+        layoutSaveButtons = findViewById(R.id.layoutSaveButtons)
         btnOpen = findViewById(R.id.btnOpen)
         btnLine = findViewById(R.id.btnLine)
         btnUndo = findViewById(R.id.btnUndo)
@@ -168,8 +168,9 @@ class MainActivity : AppCompatActivity() {
             showToast(R.string.cleared)
         }
 
+        // 工具栏的“保存”按钮保存到默认位置（原图所在目录/相册）
         btnSave.setOnClickListener {
-            saveImage()
+            saveImage(null)
         }
 
         btnSavePath.setOnClickListener {
@@ -180,157 +181,138 @@ class MainActivity : AppCompatActivity() {
     // ---------------- 保存路径设置 ----------------
 
     private fun showSavePathDialog() {
-        val current = getSaveFolderUri()
-        val recents = getValidRecentFolders()
-        val desc = if (current == null) getString(R.string.save_path_default) else describeTreeUri(current)
-
-        // 使用自定义布局，保证"最近使用"列表在任何情况下都可见、可滚动
+        // 使用自定义布局，保证保存路径列表在任何情况下都可见、可滚动
         val content = layoutInflater.inflate(R.layout.dialog_save_path, null)
-        val tvCurrent = content.findViewById<TextView>(R.id.tvSavePathCurrent)
+        val tvSummary = content.findViewById<TextView>(R.id.tvSavePathSummary)
+        val tvSavedTitle = content.findViewById<TextView>(R.id.tvSavedPathsTitle)
+        val tvNoSaved = content.findViewById<TextView>(R.id.tvNoSavedPaths)
+        val layoutSaved = content.findViewById<LinearLayout>(R.id.layoutSavePaths)
         val tvRecentTitle = content.findViewById<TextView>(R.id.tvRecentTitle)
+        val layoutRecent = content.findViewById<LinearLayout>(R.id.layoutRecentFolders)
         val tvNoRecent = content.findViewById<TextView>(R.id.tvNoRecent)
-        val container = content.findViewById<LinearLayout>(R.id.layoutRecentFolders)
 
-        tvCurrent.text = getString(R.string.save_path_current, desc)
+        // 在对话框内增删路径后立即刷新列表，不必关闭再打开
+        fun refreshLists() {
+            val paths = getValidSavePaths()
+            tvSummary.text = getString(R.string.save_path_summary, paths.size)
 
-        lateinit var dialog: AlertDialog
+            layoutSaved.removeAllViews()
+            tvSavedTitle.visibility = if (paths.isEmpty()) View.GONE else View.VISIBLE
+            tvNoSaved.visibility = if (paths.isEmpty()) View.VISIBLE else View.GONE
 
-        if (recents.isEmpty()) {
-            tvRecentTitle.visibility = View.GONE
-            tvNoRecent.visibility = View.VISIBLE
-        } else {
-            // 最近使用的文件夹按最近使用顺序排列，点击即切换
+            paths.forEach { uri ->
+                val item = layoutInflater.inflate(R.layout.item_save_folder, layoutSaved, false)
+                item.findViewById<TextView>(R.id.tvFolderName).text = describeTreeUri(uri)
+                item.findViewById<Button>(R.id.btnRemoveFolder).apply {
+                    visibility = View.VISIBLE
+                    setOnClickListener {
+                        removeSavePath(uri)
+                        showToast(R.string.save_path_removed)
+                        refreshLists()
+                    }
+                }
+                layoutSaved.addView(item)
+            }
+
+            // 授权仍然有效、但还没有加入保存列表的文件夹，可点击直接添加
+            val recents = getAddableRecentFolders(paths)
+            layoutRecent.removeAllViews()
+            tvRecentTitle.visibility = if (recents.isEmpty()) View.GONE else View.VISIBLE
+            layoutRecent.visibility = if (recents.isEmpty()) View.GONE else View.VISIBLE
+            tvNoRecent.visibility = if (recents.isEmpty()) View.VISIBLE else View.GONE
+
             recents.forEach { uri ->
-                val name = describeTreeUri(uri)
-                val item = layoutInflater.inflate(
-                    R.layout.item_save_folder, container, false
-                ) as TextView
-                item.text = if (uri == current) {
-                    getString(R.string.save_path_current_item, name)
-                } else {
-                    name
-                }
+                val item = layoutInflater.inflate(R.layout.item_save_folder, layoutRecent, false)
+                item.findViewById<TextView>(R.id.tvFolderName).text = describeTreeUri(uri)
+                item.findViewById<Button>(R.id.btnRemoveFolder).visibility = View.GONE
                 item.setOnClickListener {
-                    setSaveFolder(uri)
-                    showToast(R.string.save_path_set)
-                    dialog.dismiss()
+                    val added = addSavePath(uri)
+                    showToast(if (added) R.string.save_path_added else R.string.save_path_exists)
+                    refreshLists()
                 }
-                container.addView(item)
+                layoutRecent.addView(item)
             }
         }
 
-        dialog = AlertDialog.Builder(this)
+        refreshLists()
+
+        AlertDialog.Builder(this)
             .setTitle(R.string.save_path_title)
             .setView(content)
-            .setPositiveButton(R.string.save_path_choose) { _, _ ->
-                pickFolderLauncher.launch(current)
+            .setPositiveButton(R.string.save_path_add) { _, _ ->
+                pickFolderLauncher.launch(getValidSavePaths().lastOrNull())
             }
-            .setNeutralButton(R.string.save_path_reset) { _, _ ->
-                clearSaveFolder()
-                showToast(R.string.save_path_reset_done)
+            .setNeutralButton(R.string.save_path_clear_all) { _, _ ->
+                clearSavePaths()
+                showToast(R.string.save_path_cleared)
             }
-            .setNegativeButton(R.string.save_path_cancel, null)
+            .setNegativeButton(R.string.save_path_close, null)
             .create()
-        dialog.show()
+            .show()
     }
 
-    // 读取当前使用的保存文件夹，若授权已失效则清除并返回 null（回退到默认目录）
-    private fun getSaveFolderUri(): Uri? {
-        val saved = prefs.getString(KEY_SAVE_PATH, null) ?: return null
-        val uri = Uri.parse(saved)
-        if (!hasWritePermission(uri)) {
-            prefs.edit().remove(KEY_SAVE_PATH).apply()
-            removeRecentFolder(uri)
-            return null
+    // 读取已保存的路径列表（兼容旧版本只保存了一个路径的情况）
+    private fun getSavePaths(): List<Uri> {
+        val json = prefs.getString(KEY_SAVE_PATHS, null)
+        if (json == null) {
+            // 旧版本迁移：把原来的单个保存路径转成列表
+            val legacy = prefs.getString(KEY_SAVE_PATH, null)?.let { Uri.parse(it) }
+            val migrated = listOfNotNull(legacy)
+            persistSavePaths(migrated)
+            return migrated
         }
-        return uri
-    }
-
-    // 切换当前保存文件夹，并把这个文件夹放到最近使用列表的最前面
-    private fun setSaveFolder(uri: Uri) {
-        prefs.edit().putString(KEY_SAVE_PATH, uri.toString()).apply()
-        addRecentFolder(uri)
-        updateSavePathBar()
-    }
-
-    // 底部常驻横条：显示当前保存路径
-    private fun updateSavePathBar() {
-        val uri = getSaveFolderUri()
-        tvSavePathBar.text = if (uri == null) {
-            getString(R.string.save_path_bar_default)
-        } else {
-            getString(R.string.save_path_bar, describeTreeUri(uri))
-        }
-    }
-
-    private fun hasWritePermission(uri: Uri): Boolean =
-        contentResolver.persistedUriPermissions.any {
-            it.uri == uri && it.isWritePermission
-        }
-
-    // 最近使用过的文件夹（最多 3 个，最近使用的排在前面）
-    private fun getRecentFolders(): List<Uri> {
-        val saved = prefs.getString(KEY_RECENT_PATHS, null) ?: return emptyList()
         return try {
-            val array = JSONArray(saved)
+            val array = JSONArray(json)
             (0 until array.length()).map { Uri.parse(array.getString(it)) }
         } catch (e: Exception) {
             emptyList()
         }
     }
 
-    // 只返回授权仍然有效的文件夹，并顺带清理已失效的记录
-    private fun getValidRecentFolders(): List<Uri> {
-        val stored = getRecentFolders()
-        val valid = stored.filter { hasWritePermission(it) }.toMutableList()
-
-        // 当前保存路径始终包含在列表中（兼容旧版本只记录了一个路径的情况）
-        val current = prefs.getString(KEY_SAVE_PATH, null)?.let { Uri.parse(it) }
-        if (current != null && hasWritePermission(current) && valid.none { it == current }) {
-            valid.add(0, current)
+    // 只返回授权仍然有效的路径，并顺带清理已失效的记录
+    private fun getValidSavePaths(): List<Uri> {
+        val stored = getSavePaths()
+        val valid = stored.filter { hasWritePermission(it) }
+        if (valid.size != stored.size) {
+            persistSavePaths(valid)
         }
-
-        // 兼容旧版本：系统中仍有持久化授权的文件夹也补进列表，
-        // 这样升级前用过的保存路径也能出现在"最近使用"里
-        contentResolver.persistedUriPermissions
-            .filter { it.isWritePermission }
-            .map { it.uri }
-            .forEach { uri ->
-                if (valid.size < MAX_RECENT_FOLDERS && valid.none { it == uri }) {
-                    valid.add(uri)
-                }
-            }
-
-        val result = valid.take(MAX_RECENT_FOLDERS)
-        if (result != stored) {
-            storeRecentFolders(result)
-        }
-        return result
+        return valid
     }
 
-    private fun addRecentFolder(uri: Uri) {
-        val list = getRecentFolders().filter { it != uri }.toMutableList()
-        list.add(0, uri)
-        storeRecentFolders(list.take(MAX_RECENT_FOLDERS))
-    }
-
-    private fun removeRecentFolder(uri: Uri) {
-        val list = getRecentFolders().filter { it != uri }
-        storeRecentFolders(list)
-    }
-
-    private fun storeRecentFolders(uris: List<Uri>) {
+    private fun persistSavePaths(uris: List<Uri>) {
         val array = JSONArray()
         uris.forEach { array.put(it.toString()) }
-        prefs.edit().putString(KEY_RECENT_PATHS, array.toString()).apply()
+        prefs.edit().putString(KEY_SAVE_PATHS, array.toString()).apply()
     }
 
-    private fun clearSaveFolder() {
-        // 释放当前及历史保存路径的持久化授权
-        val uris = (getRecentFolders() + listOfNotNull(
-            prefs.getString(KEY_SAVE_PATH, null)?.let { Uri.parse(it) }
-        )).distinct()
-        uris.forEach { uri ->
+    // 添加一个保存路径，已存在时返回 false
+    private fun addSavePath(uri: Uri): Boolean {
+        val list = getSavePaths().toMutableList()
+        if (list.any { it == uri }) {
+            return false
+        }
+        list.add(uri)
+        persistSavePaths(list)
+        rebuildSaveButtons()
+        return true
+    }
+
+    // 移除一个保存路径，并释放对应的持久化授权
+    private fun removeSavePath(uri: Uri) {
+        persistSavePaths(getSavePaths().filter { it != uri })
+        try {
+            contentResolver.releasePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        } catch (e: SecurityException) {
+            e.printStackTrace()
+        }
+        rebuildSaveButtons()
+    }
+
+    private fun clearSavePaths() {
+        getSavePaths().forEach { uri ->
             try {
                 contentResolver.releasePersistableUriPermission(
                     uri,
@@ -340,9 +322,77 @@ class MainActivity : AppCompatActivity() {
                 e.printStackTrace()
             }
         }
-        prefs.edit().remove(KEY_SAVE_PATH).remove(KEY_RECENT_PATHS).apply()
-        updateSavePathBar()
+        prefs.edit().remove(KEY_SAVE_PATHS).remove(KEY_SAVE_PATH).apply()
+        rebuildSaveButtons()
     }
+
+    // 授权仍然有效、但还没有加入保存列表的文件夹（供快速添加）
+    private fun getAddableRecentFolders(excluded: List<Uri>): List<Uri> =
+        contentResolver.persistedUriPermissions
+            .filter { it.isWritePermission }
+            .map { it.uri }
+            .distinct()
+            .filter { uri -> excluded.none { it == uri } }
+            .take(MAX_RECENT_FOLDERS)
+
+    // 底部按钮栏：每个保存路径对应一个保存按钮
+    private fun rebuildSaveButtons() {
+        layoutSaveButtons.removeAllViews()
+
+        val paths = getValidSavePaths()
+        if (paths.isEmpty()) {
+            val hint = TextView(this).apply {
+                text = getString(R.string.save_buttons_empty)
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.white))
+                textSize = 12f
+                alpha = 0.85f
+                setPadding(dpToPx(8), dpToPx(8), dpToPx(8), dpToPx(8))
+            }
+            layoutSaveButtons.addView(hint)
+            return
+        }
+
+        val labels = buildSaveButtonLabels(paths)
+        paths.forEachIndexed { index, uri ->
+            val button = layoutInflater.inflate(
+                R.layout.item_save_button, layoutSaveButtons, false
+            ) as Button
+            button.text = getString(R.string.save_to_folder, labels[index])
+            button.setOnClickListener { saveImage(uri) }
+            val params = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dpToPx(4) }
+            layoutSaveButtons.addView(button, params)
+        }
+    }
+
+    // 按钮文字优先使用文件夹名；重名时退回完整路径
+    private fun buildSaveButtonLabels(uris: List<Uri>): List<String> {
+        val shortNames = uris.map { uri ->
+            val description = describeTreeUri(uri)
+            val index = description.lastIndexOf('/')
+            if (index >= 0 && index < description.length - 1) {
+                description.substring(index + 1)
+            } else {
+                description
+            }
+        }
+        return uris.mapIndexed { index, uri ->
+            if (shortNames.count { it == shortNames[index] } > 1) {
+                describeTreeUri(uri)
+            } else {
+                shortNames[index]
+            }
+        }
+    }
+
+    private fun dpToPx(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
+
+    private fun hasWritePermission(uri: Uri): Boolean =
+        contentResolver.persistedUriPermissions.any {
+            it.uri == uri && it.isWritePermission
+        }
 
     // 把 tree Uri 转换成便于阅读的路径文字
     private fun describeTreeUri(uri: Uri): String {
@@ -418,7 +468,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun saveImage() {
+    // folderUri 为 null 时保存到默认位置（相册/原图所在目录）
+    private fun saveImage(folderUri: Uri?) {
         if (!drawingView.hasImage()) {
             showToast(R.string.no_image_loaded)
             return
@@ -426,6 +477,13 @@ class MainActivity : AppCompatActivity() {
 
         if (!drawingView.hasPaths()) {
             showToast(R.string.no_annotations)
+            return
+        }
+
+        // 目标文件夹的授权可能在应用外被撤销
+        if (folderUri != null && !hasWritePermission(folderUri)) {
+            showToast(R.string.save_path_invalid)
+            rebuildSaveButtons()
             return
         }
 
@@ -444,7 +502,6 @@ class MainActivity : AppCompatActivity() {
 
         // 保存新图片，获取新图片的 URI
         val filename = "IMG_ANNOTATED_${System.currentTimeMillis()}.png"
-        val folderUri = getSaveFolderUri()
         val newUri = if (folderUri != null) {
             saveBitmapToFolder(folderUri, bitmap, filename)
         } else {
@@ -582,8 +639,9 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val PREFS_NAME = "image_marker_prefs"
+        // 旧版本保存单个路径用的 key，仅用于升级迁移
         private const val KEY_SAVE_PATH = "save_path_uri"
-        private const val KEY_RECENT_PATHS = "recent_save_paths"
-        private const val MAX_RECENT_FOLDERS = 3
+        private const val KEY_SAVE_PATHS = "save_paths"
+        private const val MAX_RECENT_FOLDERS = 5
     }
 }

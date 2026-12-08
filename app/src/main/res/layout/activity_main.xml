@@ -104,18 +104,23 @@
 
     </FrameLayout>
 
-    <TextView
-        android:id="@+id/tvSavePathBar"
+    <HorizontalScrollView
+        android:id="@+id/svSaveButtons"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/primary_dark"
-        android:ellipsize="middle"
-        android:paddingStart="16dp"
-        android:paddingEnd="16dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="8dp"
-        android:singleLine="true"
-        android:textColor="@color/white"
-        android:textSize="12sp" />
+        android:fillViewport="true"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/layoutSaveButtons"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="4dp" />
+
+    </HorizontalScrollView>
 
 </LinearLayout>
