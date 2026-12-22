@@ -8,9 +8,9 @@
     <string name="draw_mode">画线</string>
     <string name="view_mode">移动</string>
     <string name="two_point_line">两点画线</string>
-    <string name="free_draw">自由画线</string>
+    <string name="free_draw">自由画任意</string>
     <string name="line_mode_on">两点画线：依次点击两个点</string>
-    <string name="line_mode_off">已切换为自由画线</string>
+    <string name="line_mode_off">自由画任意：单指拖动绘制</string>
     <string name="no_image_loaded">请先打开一张图片</string>
     <string name="no_annotations">没有标注可保存</string>
     <string name="save_success">已保存，可继续标注</string>

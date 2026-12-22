@@ -97,6 +97,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         initViews()
+        updateModeButton()
         setupListeners()
         rebuildSaveButtons()
     }
@@ -127,6 +128,16 @@ class MainActivity : AppCompatActivity() {
         btnSavePath = findViewById(R.id.btnSavePath)
     }
 
+    // 按钮文字显示当前所处的划线模式
+    private fun updateModeButton() {
+        btnLine.setText(
+            when (drawingView.getDrawMode()) {
+                DrawingImageView.DrawMode.LINE -> R.string.two_point_line
+                DrawingImageView.DrawMode.FREE -> R.string.free_draw
+            }
+        )
+    }
+
     private fun setupListeners() {
         btnOpen.setOnClickListener {
             checkPermissionAndLoadImage()
@@ -137,14 +148,14 @@ class MainActivity : AppCompatActivity() {
                 showToast(R.string.no_image_loaded)
                 return@setOnClickListener
             }
-            val enterLineMode = drawingView.getDrawMode() != DrawingImageView.DrawMode.LINE
+            // 点击按钮直接在两种模式之间切换
+            val toLine = drawingView.getDrawMode() != DrawingImageView.DrawMode.LINE
             drawingView.setDrawMode(
-                if (enterLineMode) DrawingImageView.DrawMode.LINE
+                if (toLine) DrawingImageView.DrawMode.LINE
                 else DrawingImageView.DrawMode.FREE
             )
-            // 按钮文字始终表示"点击后切换到的模式"
-            btnLine.setText(if (enterLineMode) R.string.free_draw else R.string.two_point_line)
-            showToast(if (enterLineMode) R.string.line_mode_on else R.string.line_mode_off)
+            updateModeButton()
+            showToast(if (toLine) R.string.line_mode_on else R.string.line_mode_off)
         }
 
         btnUndo.setOnClickListener {

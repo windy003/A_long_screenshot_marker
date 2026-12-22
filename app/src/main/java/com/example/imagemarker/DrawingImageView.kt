@@ -19,6 +19,8 @@ class DrawingImageView @JvmOverloads constructor(
     // 绘制相关
     private val paths = mutableListOf<Path>()
     private var currentPath: Path? = null
+    // 自由画线时上一个触摸点（图片坐标），用于平滑曲线
+    private var lastDrawPoint: PointF? = null
 
     // 画线模式：自由画线 / 两点画线（默认两点画线）
     private var drawMode = DrawMode.LINE
@@ -71,6 +73,8 @@ class DrawingImageView @JvmOverloads constructor(
     fun setImage(bmp: Bitmap) {
         bitmap = bmp
         paths.clear()
+        currentPath = null
+        lastDrawPoint = null
         resetLineState()
         resetTransform()
         invalidate()
@@ -80,6 +84,7 @@ class DrawingImageView @JvmOverloads constructor(
         if (drawMode == mode) return
         drawMode = mode
         currentPath = null
+        lastDrawPoint = null
         resetLineState()
         touchMode = TouchMode.NONE
         invalidate()
@@ -229,6 +234,7 @@ class DrawingImageView @JvmOverloads constructor(
                 // 第二根手指按下：取消画线，切换到移动模式
                 if (touchMode == TouchMode.DRAW) {
                     currentPath = null
+                    lastDrawPoint = null
                 }
                 linePreviewPoint = null
                 touchMode = TouchMode.DRAG
@@ -278,6 +284,7 @@ class DrawingImageView @JvmOverloads constructor(
             MotionEvent.ACTION_CANCEL -> {
                 if (touchMode == TouchMode.DRAW) {
                     currentPath = null
+                    lastDrawPoint = null
                 }
                 linePreviewPoint = null
                 touchMode = TouchMode.NONE
@@ -301,15 +308,20 @@ class DrawingImageView @JvmOverloads constructor(
         currentPath = Path().apply {
             moveTo(imagePoint[0], imagePoint[1])
         }
+        lastDrawPoint = PointF(imagePoint[0], imagePoint[1])
         invalidate()
     }
 
     private fun continueDrawing(x: Float, y: Float) {
-        currentPath?.let { path ->
-            val imagePoint = screenToImageCoords(x, y)
-            path.lineTo(imagePoint[0], imagePoint[1])
-            invalidate()
-        }
+        val path = currentPath ?: return
+        val last = lastDrawPoint ?: return
+        val imagePoint = screenToImageCoords(x, y)
+        // 以两点中点为曲线终点，用上一点作控制点，得到平滑的自由曲线
+        val midX = (last.x + imagePoint[0]) / 2f
+        val midY = (last.y + imagePoint[1]) / 2f
+        path.quadTo(last.x, last.y, midX, midY)
+        lastDrawPoint = PointF(imagePoint[0], imagePoint[1])
+        invalidate()
     }
 
     /**
@@ -348,8 +360,13 @@ class DrawingImageView @JvmOverloads constructor(
 
     private fun finishDrawing() {
         currentPath?.let { path ->
+            // 补上最后一个点，保证笔画终点准确
+            lastDrawPoint?.let { last ->
+                path.lineTo(last.x, last.y)
+            }
             paths.add(path)
             currentPath = null
+            lastDrawPoint = null
             invalidate()
         }
     }
@@ -415,6 +432,7 @@ class DrawingImageView @JvmOverloads constructor(
         bitmap = null
         paths.clear()
         currentPath = null
+        lastDrawPoint = null
         resetLineState()
         invalidate()
     }
